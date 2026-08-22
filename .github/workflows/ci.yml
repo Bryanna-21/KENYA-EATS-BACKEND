@@ -1,0 +1,60 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths: ["backend/**"]
+  push:
+    branches: [main]
+    paths: ["backend/**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      ENV: test
+      JWT_SECRET: ci-test-secret-not-for-real-use-0123456789abcdef
+      DATABASE_URL: sqlite:///./ci_test.db
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Run tests with coverage
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=0 -v
+
+      - name: Verify app starts (import smoke test)
+        run: python -c "from app.main import app; print('App imports OK, routes:', len(app.routes))"
+
+  security-scan:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Scan dependencies for known vulnerabilities
+        run: pip-audit -r requirements.txt || true
+        # `|| true`: report findings without failing the build on every
+        # transitive CVE -- tighten this once a baseline is established
+        # and known-acceptable findings are documented.
